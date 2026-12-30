@@ -1,0 +1,128 @@
+widget "film-quotes" {
+  meta {
+    owl: 29
+    description: "A line from a film every hour, short, cold or funny, under its title on an inked band. 45 picked by hand, a tap brings the next"
+    version: "1.0"
+    license: "MIT"
+    category: "fun"
+  }
+  size: 3x4
+  background: background
+  padding: 0
+  source now = clock every 1m
+  // Film lines, kept as where each one stands on a fixed revision of its Wikiquote page (film, year, revision,
+  // line, from, to); the words come from there. A new one every hour, and a tap brings the next.
+  let reel = [
+    ["No Country for Old Men", "2007", 4059450, 37, 5, 76],
+    ["Fight Club", "1999", 4001607, 39, 2, 39],
+    ["The Prestige", "2006", 3913791, 29, 592, 614],
+    ["Heat", "1995", 4003959, 11, 22, 55],
+    ["There Will Be Blood", "2007", 3893878, 8, 2, 29],
+    ["The Social Network", "2010", 3931641, 8, 81, 154],
+    ["Gattaca", "1997", 3919715, 55, 76, 117],
+    ["Ghost in the Shell", "1995", 3981438, 10, 185, 227],
+    ["Porco Rosso", "1992", 3908540, 12, 13, 48],
+    ["Whiplash", "2014", 4063738, 1, 37, 113],
+    ["Apocalypse Now", "1979", 4038988, 14, 294, 350],
+    ["Sunset Boulevard", "1950", 4022570, 8, 2, 23],
+    ["Casablanca", "1942", 4048513, 251, 66, 103],
+    ["Pulp Fiction", "1994", 4063345, 19, 113, 130],
+    ["Miller's Crossing", "1990", 4057325, 8, 2, 23],
+    ["A Serious Man", "2009", 3911746, 127, 31, 50],
+    ["Nightcrawler", "2014", 3603157, 6, 673, 748],
+    ["The Good, the Bad and the Ugly", "1966", 3807335, 134, 13, 43],
+    ["Unforgiven", "1992", 4012756, 171, 19, 55],
+    ["Dune", "2021", 3981201, 40, 2, 76],
+    ["Cool Hand Luke", "1967", 4053866, 61, 25, 67],
+    ["Inception", "2010", 3977339, 21, 66, 122],
+    ["Tenet", "2020", 3983210, 244, 24, 50],
+    ["Rushmore", "1998", 4000035, 9, 2, 16],
+    ["Seven", "1995", 4009652, 110, 112, 133],
+    ["The Godfather Part III", "1990", 4015730, 90, 20, 44],
+    ["Birdman", "2014", 4013717, 15, 2, 53],
+    ["Ratatouille", "2007", 4059116, 285, 13, 35],
+    ["Oldboy", "2003", 3977973, 32, 2, 67],
+    ["The Grand Budapest Hotel", "2014", 4056522, 1, 117, 177],
+    ["Ran", "1985", 3196760, 6, 2, 56],
+    ["Synecdoche, New York", "2008", 3576501, 33, 576, 630],
+    ["Stalker", "1979", 3619365, 1, 171, 204],
+    ["The Batman", "2022", 4069999, 14, 81, 136],
+    ["Troy", "2004", 4016496, 12, 185, 239],
+    ["Blade Runner", "1982", 4069898, 79, 159, 218],
+    ["Chungking Express", "1994", 3956285, 7, 2, 47],
+    ["Everything Everywhere", "2022", 3955812, 66, 171, 238],
+    ["Amélie", "2001", 3946780, 20, 54, 104],
+    ["Rashomon", "1950", 4012411, 14, 2, 58],
+    ["Sans Soleil", "1983", 3185400, 10, 155, 222],
+    ["Memento", "2000", 3909385, 11, 291, 346],
+    ["Before Sunset", "2004", 4069673, 21, 2, 73],
+    ["Arrival", "2016", 3920493, 8, 72, 135],
+    ["First Reformed", "2017", 3657664, 7, 236, 282]
+  ]
+  state skip = 0 persist
+  state kept = [] persist
+  let lacking = reel.filter(r => kept.find(k => k.rev == r[2]).line == null)
+  source wq = http(len(lacking) == 0 ? null : "https://en.wikiquote.org/w/api.php?action=query&prop=revisions&rvprop=ids%7Ccontent&rvslots=main&format=json&formatversion=2&revids=${enc(join(lacking.map(r => r[2]), "|"))}", {"User-Agent": "quote-panel/1.0"}) every 6h timeout 60s json
+  on wq first {
+    let had = kept
+    let got = wq.query.pages.map(p => p.revisions[0])
+    kept = reel.map(r => {rev: r[2], line: had.find(k => k.rev == r[2]).line ?? replace(replace(replace(replace(replace(sub(split(got.find(v => v.revid == r[2]).slots.main.content, "\n")[r[3]], r[4], r[5]), "'''", ""), "''", ""), "[[", ""), "]]", ""), "slutty ", "")})
+  }
+  let at = (floor(now / 3600) + skip) % len(reel)
+  let raw = kept.find(k => k.rev == reel[at][2]).line
+  let shown = {film: reel[at][0], year: reel[at][1], line: raw == null ? null : upper(take(raw, 1)) + drop(raw, 1)}
+  let tag = "https://raw.githubusercontent.com/google/fonts/main/ofl/protestrevolution/ProtestRevolution-Regular.ttf"
+  let W = tileWidth ?? 195
+  let H = tileHeight ?? 304
+  component Frame(e, art = false, open = false) {
+    Canvas {
+      fill: true
+      let b = 1.5
+      let poly = [[e[0] + b, e[1] + b], [width - e[2] - b, e[3] + b], [width - e[4] - b, height - e[5] - b], [e[6] + b, height - e[7] - b]]
+      if art {
+        path([[0, 0], [width, 0], poly[1], poly[0]], closed: true, fill: background)
+        path([[width, 0], [width, height], poly[2], poly[1]], closed: true, fill: background)
+        path([[width, height], [0, height], poly[3], poly[2]], closed: true, fill: background)
+        if !open { path([[0, height], [0, 0], poly[0], poly[3]], closed: true, fill: background) }
+      } else {
+        path(poly, closed: true, fill: background)
+      }
+      path(poly, closed: true, stroke: foreground, width: 2.6)
+    }
+  }
+  component Quote() {
+    Box {
+      width: W
+      fill: height
+      onTap: skip = skip + 1
+      Frame { e: [0, 8, 0, 0, 0, 0, 0, 0] }
+      Canvas {
+        height: 48
+        fill: width
+        let sl = 8
+        let bh = 34
+        let ang = deg(atan2(sl, width))
+        let film = upper(shown.film ?? "")
+        let reach = 0
+        let rise = sl * (1 + reach / width)
+        path([[-reach, rise], [width, 0], [width, bh], [-reach, rise + bh]], closed: true, stroke: background, width: 5.5)
+        path([[-reach, rise], [width, 0], [width, bh], [-reach, rise + bh]], closed: true, fill: foreground)
+        rotate(-ang, width / 2, sl / 2 + bh / 2) {
+          text(film, 11 - reach, sl / 2 + bh / 2 + 1, size: min(20, (width - 66 + reach) / max(1, len(film)) * 1.55), font: tag, color: background, align: start)
+          rect(width - 48, sl / 2 + bh / 2 - 10, 38, 20, fill: accent, stroke: background, width: 1.5)
+          text(shown.year ?? "", width - 29, sl / 2 + bh / 2 + 1, size: 14, font: tag, color: background, align: center)
+        }
+      }
+      Column {
+        fill: true
+        padding: [14, 8 + 46, 12, 14]
+        clip: true
+        justify: center
+        let n = len(shown.line ?? "")
+        Text { text: shown.line ?? "…"; font: tag; fontSize: n < 36 ? 32 : n < 60 ? 27 : n < 85 ? 23 : 19; fill: width }
+      }
+    }
+  }
+
+  Quote {}
+}
