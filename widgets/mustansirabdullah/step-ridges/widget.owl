@@ -1,0 +1,92 @@
+widget "step-ridges" {
+  meta {
+    owl: 29
+    description: "A month of Samsung Health steps as mountain ridges, one line a day. Needs Samsung Health sharing with Health Connect, and a small helper app you build yourself"
+    version: "1.0"
+    license: "MIT"
+    category: "system"
+  }
+  requires { pacman: ["perl"] }
+  size: 6x3
+  background: background
+  padding: 0
+  source now = clock every 1m
+  // Steps as Samsung Health counts them: it shares them with Health Connect, the small "steps" app reads them there every 15
+  // minutes and hands them to steps-listen in this Linux, which keeps this file. The command does nothing if it's already up.
+  source st = file("~/.cache/steps.json") json
+  source stUp = cmd("[ -f ~/.local/bin/steps-listen ] && perl ~/.local/bin/steps-listen || true") every 30m
+  let help = "https://github.com/MustansirAbdullah/omalauncher-manga/tree/main/apps"
+  state stAt = 0 persist
+  let tag = "https://raw.githubusercontent.com/google/fonts/main/ofl/protestrevolution/ProtestRevolution-Regular.ttf"
+  let hand = "https://raw.githubusercontent.com/google/fonts/main/ofl/gochihand/GochiHand-Regular.ttf"
+  component Frame(e, art = false, open = false) {
+    Canvas {
+      fill: true
+      let b = 1.5
+      let poly = [[e[0] + b, e[1] + b], [width - e[2] - b, e[3] + b], [width - e[4] - b, height - e[5] - b], [e[6] + b, height - e[7] - b]]
+      if art {
+        path([[0, 0], [width, 0], poly[1], poly[0]], closed: true, fill: background)
+        path([[width, 0], [width, height], poly[2], poly[1]], closed: true, fill: background)
+        path([[width, height], [0, height], poly[3], poly[2]], closed: true, fill: background)
+        if !open { path([[0, height], [0, 0], poly[0], poly[3]], closed: true, fill: background) }
+      } else {
+        path(poly, closed: true, fill: background)
+      }
+      path(poly, closed: true, stroke: foreground, width: 2.6)
+    }
+  }
+  let archFaint = mix(background, foreground, 0.38)
+  let stToday = st.day == fmtTime(now, "yyyy-MM-dd")
+  let stRow = ([st.steps, st.metres, st.pace, st.still][stAt]) ?? []
+  let stLine = ([st.a, st.b, st.c, st.d][stAt]) ?? []
+  let stNow = stToday ? num(stRow[29], 0) : 0
+  let stBest = (stAt == 2 ? range(30).filter(i => num((st.steps ?? [])[i], 0) >= 1000).map(i => num(stRow[i], 0)) : stRow).max() ?? 0
+  let stTill = num((st.till ?? [])[0], 95)
+  let stBig = stAt == 0 ? fmtNum(stNow) : stAt == 1 ? fixed(stNow / 1000, 1) : stAt == 2 ? "${stNow}" : stNow % 60 == 0 ? "${stNow / 60}h" : "${floor(stNow / 60)}h ${stNow % 60}m"
+  let stUnit = ["steps", "km", "steps a minute", "sitting still"][stAt]
+  let stNote = len(stLine) == 0 ? "hold to connect" : stAt == 0 ? "best ${fmtNum(stBest)}" : stAt == 1 ? "farthest ${fixed(stBest / 1000, 1)} km" : stAt == 2 ? "fastest day ${stBest}" : "longest ${floor(stBest / 60)}h${stBest % 60 == 0 ? "" : " ${stBest % 60}m"}"
+  let stWide = 84 * (len(stBig) * 0.475 - (contains(stBig, ",") || contains(stBig, ".") || contains(stBig, " ") ? 0.24 : 0) + (stAt == 3 ? 0.35 : 0))
+  component Steps() {
+    Box {
+      fill: true
+      onTap: { if len(stLine) == 0 { url(help) } else { stAt = (stAt + 1) % 4 } }
+      onLongPress: { if len(stLine) == 0 { url(help) } else { androidApp("local.steps") } }
+      Frame { e: [0, 0, 0, 0, 0, 0, 0, 0] }
+      Canvas {
+        fill: true
+        // Drawn on a sheet 1004 wide, whatever the panel's width.
+        let u = width / 1004
+        let tall = height / u
+        scale(u, u, 0, 0) {
+          clip(9, 9, 986, tall - 18) {
+            if len(stLine) == 2880 {
+              for k in range(30) {
+                let e = pow(k / 29, 1.7)
+                let y = 142 + e * (tall - 237)
+                let half = 232 + e * 252
+                let up = (28 + e * 125) / 99
+                let ends = k == 29 ? stTill : 95
+                let pts = range(ends + 1).map(i => [502 + (i / 47.5 - 1) * half, y - stLine[k * 96 + i] * up])
+                path(flatten([pts, [[502 + (ends / 47.5 - 1) * half, y + 24], [502 - half, y + 24]]], 1), closed: true, fill: background)
+                path(pts, stroke: k == 29 ? foreground : mix(background, foreground, 0.2 + 0.42 * k / 28), width: k == 29 ? 5 : 1.5 + 1.1 * k / 28)
+                if k == 29 && ends < 95 { circle(502 + (ends / 47.5 - 1) * half, y - stLine[k * 96 + ends] * up, 8, fill: foreground) }
+              }
+            }
+          }
+          if len(stLine) == 0 {
+            text("steps", 34, 80, size: 84, font: tag, align: start, color: foreground)
+            text("samsung health sends them through health connect", 34, tall / 2 - 22, size: 40, font: hand, align: start, color: foreground)
+            text("and a small app hands them over. tap to set it up", 34, tall / 2 + 30, size: 40, font: hand, align: start, color: accent)
+          } else {
+          text(stBig, 34, 80, size: 84, font: tag, align: start, color: foreground)
+          text(stUnit, 34 + stWide + 20, 94, size: 36, font: tag, align: start, color: accent)
+          for i in range(4) { rect(34 + i * 17, tall - 41, 9, 9, fill: i == stAt ? foreground : archFaint) }
+          text(stNote, 970, tall - 36, size: 32.5, font: hand, align: end, color: accent)
+          }
+        }
+      }
+    }
+  }
+
+  Steps {}
+}
