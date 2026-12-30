@@ -1,0 +1,197 @@
+widget "arch-panel" {
+  meta {
+    owl: 29
+    description: "Your phone the way fastfetch would ink it: the system, the hardware and the space on three screens, a tap apart, with the Arch logo"
+    version: "1.0"
+    license: "MIT"
+    category: "system"
+  }
+  size: 3x4
+  background: background
+  padding: 0
+  source now = clock every 1m
+  source dev = android.device
+  source sys = android.system every 1m
+  source batt = android.battery
+  source net = android.network every 5m
+  state archBatt = null
+  on now first { archBatt = batt }
+  when archBatt == null && batt != null { archBatt = batt }
+  state archAt = 0 persist
+  source lxCmd = cmd("""
+    . /etc/os-release
+    printf '{"os":"%s","pkgs":%s,"explicit":%s,"shell":"%s","upgraded":"%s"}' \
+      "$PRETTY_NAME" "$(pacman -Qq | wc -l)" "$(pacman -Qqe | wc -l)" \
+      "$(basename "$SHELL") $(bash --version | head -1 | awk '{print $4}' | cut -d'(' -f1)" \
+      "$(grep -a 'starting full system upgrade' /var/log/pacman.log 2>/dev/null | tail -1 | cut -c2-11)"
+  """) every 1h json optional
+  let tag = "https://raw.githubusercontent.com/google/fonts/main/ofl/protestrevolution/ProtestRevolution-Regular.ttf"
+  let hand = "https://raw.githubusercontent.com/google/fonts/main/ofl/gochihand/GochiHand-Regular.ttf"
+  let W = tileWidth ?? 195
+  let H = tileHeight ?? 304
+  let ink = foreground
+  let paper = background
+  let lib = """
+    uniform half4 ink;
+    uniform half4 paper;
+    uniform float dpw;
+    float h1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+    float h2(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    float vn(float2 p) {
+      float2 i = floor(p);
+      float2 f = fract(p);
+      float2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h2(i), h2(i + float2(1.0, 0.0)), u.x), mix(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), u.x), u.y);
+    }
+    float fbm(float2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 5; i++) { v += a * vn(p); p = p * 2.03 + float2(17.0, 9.0); a *= 0.5; }
+      return v;
+    }
+    float dots(float2 q, float tone, float cell, float aa) {
+      if (tone < 0.03) { return 0.0; }
+      float2 r = float2(q.x + q.y, q.y - q.x) * 0.70710678 / cell;
+      float d = length(fract(r) - 0.5);
+      float rad = sqrt(clamp(tone, 0.0, 1.0)) * 0.72;
+      float w = aa / cell;
+      return 1.0 - smoothstep(rad - w, rad + w, d);
+    }
+    float seg(float2 p, float2 a, float2 b) {
+      float2 pa = p - a;
+      float2 ba = b - a;
+      float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+      return length(pa - ba * t);
+    }
+    float cover(float d, float w, float aa) { return 1.0 - smoothstep(w - aa, w + aa, d); }
+    // The art is printed dark on light whatever the theme: on a dark one its foreground is the paper and its background the ink,
+    // or every picture would come out as its negative.
+    half4 inked(float k) {
+      bool dark = dot(paper.rgb, half3(0.2126, 0.7152, 0.0722)) < dot(ink.rgb, half3(0.2126, 0.7152, 0.0722));
+      return mix(dark ? ink : paper, dark ? paper : ink, clamp(k, 0.0, 1.0));
+    }
+  """
+  let wallFoot = """
+    half4 main(float2 p) {
+      float s = size.x / dpw;
+      float2 q = p / s;
+      float k = dots(q, clamp((p.y / size.y - 0.80) * 1.1, 0.0, 1.0), 3.0, 0.7 / s);
+      return mix(paper, ink, k * 0.3);
+    }
+  """
+  component Frame(e, art = false, open = false) {
+    Canvas {
+      fill: true
+      let b = 1.5
+      let poly = [[e[0] + b, e[1] + b], [width - e[2] - b, e[3] + b], [width - e[4] - b, height - e[5] - b], [e[6] + b, height - e[7] - b]]
+      if art {
+        path([[0, 0], [width, 0], poly[1], poly[0]], closed: true, fill: background)
+        path([[width, 0], [width, height], poly[2], poly[1]], closed: true, fill: background)
+        path([[width, height], [0, height], poly[3], poly[2]], closed: true, fill: background)
+        if !open { path([[0, height], [0, 0], poly[0], poly[3]], closed: true, fill: background) }
+      } else {
+        path(poly, closed: true, fill: background)
+      }
+      path(poly, closed: true, stroke: foreground, width: 2.6)
+    }
+  }
+  let lx = sys.linux ?? lxCmd
+  asset archLogo = base64"PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNMTEuMzkuNjA1QzEwLjM3NiAzLjA5MiA5Ljc2NCA0LjcyIDguNjM1IDcuMTMyYy42OTMuNzM0IDEuNTQzIDEuNTg5IDIuOTIzIDIuNTU0LTEuNDg0LS42MS0yLjQ5Ni0xLjIyNC0zLjI1Mi0xLjg2QzYuODYgMTAuODQyIDQuNTk2IDE1LjEzOCAwIDIzLjM5NWMzLjYxMi0yLjA4NSA2LjQxMi0zLjM3IDkuMDIxLTMuODYyYTYuNjEgNi42MSAwIDAxLS4xNzEtMS41NDdsLjAwMy0uMTE1Yy4wNTgtMi4zMTUgMS4yNjEtNC4wOTUgMi42ODctMy45NzMgMS40MjYuMTIgMi41MzQgMi4wOTYgMi40NzggNC40MDlhNi41MiA2LjUyIDAgMDEtLjE0NiAxLjI0M2MyLjU4LjUwNSA1LjM1MiAxLjc4NyA4LjkxNCAzLjg0NC0uNzAyLTEuMjkzLTEuMzMtMi40NTktMS45MjktMy41Ny0uOTQzLS43My0xLjkyNi0xLjY4Mi0zLjkzMy0yLjcxMyAxLjM4LjM1OSAyLjM2Ny43NzIgMy4xMzcgMS4yMzQtNi4wOS0xMS4zMzQtNi41ODItMTIuODQtOC42Ny0xNy43NHoiLz48L3N2Zz4="
+  let archGb = 1073741824
+  let archShell = lx.shell == null ? "…" : join(split(lx.shell, ".").take(2), ".")
+  let archChip = sys.cpu.soc == "s5e8835" ? "exynos 1380" : lower(sys.cpu.soc ?? "…")
+  let archDiskAll = round(num(sys.storage.total, 0) / archGb)
+  let archDiskUsed = round(num(sys.storage.used, 0) / archGb)
+  let archMemAll = round(num(sys.memory.total, 0) / archGb * 4)
+  let archMemUsed = round(num(sys.memory.used, 0) / archGb * 4)
+  let archLines = [
+    ["kernel", sys.kernel == null ? "…" : first(split(sys.kernel, "-"))],
+    ["awake", sys.uptime == null ? "…" : fmtDuration(sys.uptime)],
+    ["packages", "${lx.pkgs ?? "…"}"],
+    ["shell", archShell],
+    ["wm", "omalauncher"],
+    ["theme", lower(sys.theme ?? "default")],
+    ["android", "${dev.android ?? "…"}"],
+    ["patched", sys.patch ?? "…"]
+  ]
+  let archHeads = [["arch", 78, "on ${lower(dev.brand ?? "android")}"], ["hardware", 54, archChip], ["space", 70, "${sys.apps ?? "…"} apps"]]
+  let archTiles = [["cores", 70, 24, 184, 386, 100], ["battery", 98, 24, 322, 394, 104], ["heat", 58, 24, 464, 192, 112], ["volts", 66, 236, 464, 188, 112], ["down", 74, 24, 614, 192, 112], ["up", 30, 236, 614, 198, 112]]
+  let archFigures = [
+    [archBatt.temp == null ? "…" : "${fixed(archBatt.temp, 1)}°", "battery"],
+    [archBatt.voltage == null ? "…" : fixed(archBatt.voltage, 2), lower(archBatt.technology ?? "battery")],
+    [net.rx == null ? "…" : replace(replace(replace(fmtBytes(net.rx), "G", " gb"), "M", " mb"), "K", " kb"), "since boot"],
+    [net.tx == null ? "…" : replace(replace(replace(fmtBytes(net.tx), "G", " gb"), "M", " mb"), "K", " kb"), "since boot"]
+  ]
+  let archFaint = mix(background, foreground, 0.38)
+  let archDim = mix(background, foreground, 0.14)
+  let archSoft = mix(background, foreground, 0.82)
+  component Fetch() {
+    Box {
+      width: W
+      fill: height
+      onTap: archAt = (archAt + 1) % 3
+      if archAt == 0 { Shader { fill: true; fallback: transparent; uniforms: { ink: ink, paper: paper, dpw: W }; code: lib + wallFoot } } else { Box { fill: true; background: background } }
+      Canvas {
+        fill: true
+        // Drawn on a sheet 806 high, whatever the panel's height. The leaning side less a margin is at edge + lean * y.
+        let u = min(height / 806, width / 440)
+        let edge = width / u - 34
+        let lean = 0
+        // A text's middle is this much of its size above its foot.
+        let tagUp = 0.3
+        scale(u, u, 0, 0) {
+          image(archLogo, 34, 32, 108, 108, color: foreground)
+          text(archHeads[archAt][0], 164, 94 - archHeads[archAt][1] * tagUp, size: archHeads[archAt][1], font: tag, align: start, color: foreground)
+          text(archHeads[archAt][2], 166, 123, size: 32.5, font: hand, align: start, color: archSoft)
+          if archAt == 0 {
+            for i in range(len(archLines)) {
+              let y = 218 + i * 68
+              text(archLines[i][0], 34, y - 40 * tagUp, size: 40, font: tag, align: start, color: accent)
+              text(archLines[i][1], edge + lean * y, y - 11, size: 37.5, font: hand, align: end, color: foreground)
+              if i < len(archLines) - 1 { rect(34, y + 22, edge + lean * y - 34, 2, fill: archDim) }
+            }
+          }
+          if archAt == 1 {
+            for t in archTiles {
+              rect(t[2], t[3], t[4], t[5], stroke: accent, width: 2.5)
+              rect(t[2] + 12, t[3] - 6, t[1] + 14, 12, fill: background)
+              text(t[0], t[2] + 19, t[3] + 9 - 31 * tagUp, size: 31, font: tag, align: start, color: foreground)
+            }
+            // Four fast cores and four slow ones.
+            for i in range(4) {
+              rect(44 + i * 27, 210, 20, 56, fill: foreground)
+              rect(157.5 + i * 27, 231.5, 17, 33, stroke: accent, width: 3)
+            }
+            text("4 x ${sys.cpu.maxMhz == null ? "…" : fixed(sys.cpu.maxMhz / 1000, 1)} ghz", 400, 225, size: 23.8, font: hand, align: end, color: foreground)
+            text("4 x 2.0 ghz", 400, 257, size: 23.8, font: hand, align: end, color: accent)
+            for i in range(29) { rect(44 + i * 12.2, 346, 8, 32, fill: i < round(29 * num(archBatt.level, 0) / 100) ? foreground : archDim) }
+            text("${archBatt.level ?? "…"}%", 44, 403, size: 31.2, font: hand, align: start, color: foreground)
+            text(archBatt.status == null ? "" : archBatt.status, 400, 403, size: 27.5, font: hand, align: end, color: accent)
+            for i in range(4) {
+              let t = archTiles[i + 2]
+              text(archFigures[i][0], t[2] + 20, t[3] + 44, size: 47.5, font: hand, align: start, color: foreground)
+              text(archFigures[i][1], t[2] + 20, t[3] + 88, size: 27.5, font: hand, align: start, color: accent)
+            }
+          }
+          if archAt == 2 {
+            // A square is 1 GB of disk, or a quarter of memory.
+            for b in [["disk", 208, archDiskAll, archDiskUsed, sys.storage.free, "1 square = 1 gb", 130], ["memory", 588, archMemAll, archMemUsed, sys.memory.available, "4 squares = 1 gb", 39]] {
+              text(b[0], 34, b[1] - 44 * tagUp, size: 44, font: tag, align: start, color: foreground)
+              text("${replace(replace(replace(fmtBytes(num(b[4], 0)), "G", " gb"), "M", " mb"), "K", " kb")} free", 405, b[1] - 10, size: 32.5, font: hand, align: end, color: foreground)
+              for i in range(clamp(b[2], 0, b[6])) {
+                let x = 34 + i % 13 * 29
+                let y = b[1] + 20 + floor(i / 13) * 29
+                if i < b[3] { rect(x, y, 23, 23, fill: foreground) } else { rect(x + 1, y + 1, 21, 21, stroke: archFaint, width: 2) }
+              }
+              text(b[5], 34, b[1] == 208 ? 510 : 714, size: 27.5, font: hand, align: start, color: accent)
+            }
+          }
+          for i in range(3) { rect(34 + i * 17, 768, 9, 9, fill: i == archAt ? foreground : archFaint) }
+        }
+      }
+      Frame { e: [0, 0, 0, 0, 0, 0, 0, 0]; art: true }
+    }
+  }
+
+  Fetch {}
+}
