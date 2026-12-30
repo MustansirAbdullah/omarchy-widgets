@@ -1,0 +1,163 @@
+widget "streak-wall" {
+  meta {
+    owl: 29
+    description: "Your Duolingo streak as days scratched into a cell wall. Today's scratch is dotted until the lesson is done, and the wall turns white after 8 pm"
+    version: "1.0"
+    license: "MIT"
+    category: "fun"
+  }
+  size: 2x3
+  background: background
+  padding: 0
+  source now = clock every 1m
+  state wallTry = 0
+  state duoUser = "" persist
+  state duoEdit = false
+  source duo = http(duoUser == "" ? null : "https://www.duolingo.com/2017-06-30/users?username=${enc(duoUser)}") every 10m timeout 15s json
+  let tag = "https://raw.githubusercontent.com/google/fonts/main/ofl/protestrevolution/ProtestRevolution-Regular.ttf"
+  let hand = "https://raw.githubusercontent.com/google/fonts/main/ofl/gochihand/GochiHand-Regular.ttf"
+  let W = tileWidth ?? 130
+  let H = tileHeight ?? 228
+  let duoMe = duoUser == "" ? null : duo.users[0]
+  let duoRun = duoMe.streakData.currentStreak
+  let duoStreak = duoRun == null ? num(duoMe.streak, 0) : num(duoRun.length, 0)
+  let duoDone = duoMe != null && duoRun != null && duoRun.endDate == fmtTime(now, "yyyy-MM-dd")
+  let duoWait = duoMe != null && !duoDone
+  let duoSays = duoUser == "" ? "tap to set up" : duo == null ? "loading" : duoMe == null ? "user not found" : duoDone ? "done today" : num(fmtTime(now, "H")) >= 20 ? "do it now!" : "lesson waiting"
+  let ink = foreground
+  let paper = background
+  let lib = """
+    uniform half4 ink;
+    uniform half4 paper;
+    uniform float dpw;
+    float h1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+    float h2(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    float vn(float2 p) {
+      float2 i = floor(p);
+      float2 f = fract(p);
+      float2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h2(i), h2(i + float2(1.0, 0.0)), u.x), mix(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), u.x), u.y);
+    }
+    float fbm(float2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 5; i++) { v += a * vn(p); p = p * 2.03 + float2(17.0, 9.0); a *= 0.5; }
+      return v;
+    }
+    float dots(float2 q, float tone, float cell, float aa) {
+      if (tone < 0.03) { return 0.0; }
+      float2 r = float2(q.x + q.y, q.y - q.x) * 0.70710678 / cell;
+      float d = length(fract(r) - 0.5);
+      float rad = sqrt(clamp(tone, 0.0, 1.0)) * 0.72;
+      float w = aa / cell;
+      return 1.0 - smoothstep(rad - w, rad + w, d);
+    }
+    float seg(float2 p, float2 a, float2 b) {
+      float2 pa = p - a;
+      float2 ba = b - a;
+      float t = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+      return length(pa - ba * t);
+    }
+    float cover(float d, float w, float aa) { return 1.0 - smoothstep(w - aa, w + aa, d); }
+    // The art is printed dark on light whatever the theme: on a dark one its foreground is the paper and its background the ink,
+    // or every picture would come out as its negative.
+    half4 inked(float k) {
+      bool dark = dot(paper.rgb, half3(0.2126, 0.7152, 0.0722)) < dot(ink.rgb, half3(0.2126, 0.7152, 0.0722));
+      return mix(dark ? ink : paper, dark ? paper : ink, clamp(k, 0.0, 1.0));
+    }
+  """
+  let wallFoot = """
+    half4 main(float2 p) {
+      float s = size.x / dpw;
+      float2 q = p / s;
+      float k = dots(q, clamp((p.y / size.y - 0.80) * 1.1, 0.0, 1.0), 3.0, 0.7 / s);
+      return mix(paper, ink, k * 0.3);
+    }
+  """
+  let wallDone = wallTry == 0 ? duoDone : wallTry == 3
+  let wallLate = wallTry == 0 ? duoWait && num(fmtTime(now, "H")) >= 20 : wallTry == 2
+  let wallDays = wallTry >= 100 ? wallTry : duoStreak
+  let wallInk = wallLate ? background : foreground
+  let wallPaper = wallLate ? foreground : background
+  let wallOld = mix(wallPaper, wallInk, 0.66)
+  let wallSays = wallDone ? ["safe", "today"] : wallLate ? ["don't", "break it"] : ["one", "to go"]
+  component Wall() {
+    Box {
+      width: W
+      fill: height
+      background: wallPaper
+      onTap: { if duoUser == "" { duoEdit = true } else { androidApp("com.duolingo") } }
+      onLongPress: duoEdit = true
+      if !wallLate { Shader { fill: true; fallback: transparent; uniforms: { ink: ink, paper: paper, dpw: W }; code: lib + wallFoot } }
+      Canvas {
+        fill: true
+        // Five to a bundle, five bundles to a row, and today's alone on the last row.
+        let marks = clamp(wallDays - (wallDone ? 1 : 0), 0, 150)
+        let cols = 5
+        let cw = (width - 18.5) / cols
+        let ch = min(cw * 1.1, (height - 70) / 7)
+        let z = cw / 23.2
+        let step = (cw - 7.1 * z) / 3
+        let tall = ch - 6 * z
+        for i in range(marks + 1) {
+          let k = i % 5
+          let x = 9.2 + floor(i / 5) % cols * cw
+          let y = 9.2 + floor(i / 5 / cols) * ch
+          let jx = (hash(i, 1) - 0.5) * z
+          let jy = (hash(i, 2) - 0.5) * 1.8 * z
+          let lean = (hash(i, 4) - 0.5) * 1.8 * z
+          let x0 = k < 4 ? x + 2.1 * z + k * step + jx + lean : x - z
+          let y0 = k < 4 ? y + jy : y + tall * 0.86 + jy
+          let x1 = k < 4 ? x + 2.1 * z + k * step + jx - lean : x + cw - 3.2 * z
+          let y1 = k < 4 ? y + tall + jy : y + tall * 0.12 + jy
+          let long = sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))
+          let nx = (y0 - y1) / long
+          let ny = (x1 - x0) / long
+          if i == marks && !wallDone {
+            for d in range(4) { line(lerp(x0, x1, d / 4 + 0.05), lerp(y0, y1, d / 4 + 0.05), lerp(x0, x1, d / 4 + 0.15), lerp(y0, y1, d / 4 + 0.15), stroke: wallInk, width: 1.8 * z, cap: round) }
+          } else {
+            let w = (i == marks ? 1.7 : 0.85) * z
+            let shade = i >= marks - 7 ? wallInk : wallOld
+            // A dry, uneven line, thin at its ends.
+            let half = range(9).map(j => [j / 8, w * pow(sin(pi * clamp(j / 8 * 0.92 + 0.04, 0.04, 0.96)), 0.45), (hash(i, 3) - 0.5) * 0.05 * long * sin(j / 8 * 3.1)])
+            path(half.map(a => [lerp(x0, x1, a[0]) + nx * (a[2] + a[1] * (0.55 + 0.75 * hash(i, a[0], 5))), lerp(y0, y1, a[0]) + ny * (a[2] + a[1] * (0.55 + 0.75 * hash(i, a[0], 5)))]) + reverse(half).map(a => [lerp(x0, x1, a[0]) + nx * (a[2] - a[1] * (0.55 + 0.75 * hash(i, a[0], 9))), lerp(y0, y1, a[0]) + ny * (a[2] - a[1] * (0.55 + 0.75 * hash(i, a[0], 9)))]), closed: true, fill: shade)
+            if hash(i, 7) > 0.45 {
+              let o = w * (hash(i, 8) > 0.5 ? 1.9 : -1.9)
+              let f = 0.15 + 0.3 * hash(i, 6)
+              line(lerp(x0, x1, f) + nx * o, lerp(y0, y1, f) + ny * o, lerp(x0, x1, f + 0.4) + nx * o, lerp(y0, y1, f + 0.4) + ny * o, stroke: shade, width: 0.45 * z)
+            }
+          }
+        }
+        // The number and its words, with the wall's color round them to keep the dots off.
+        let big = duoMe == null ? 0 : wallDays < 1000 ? 43 : 30
+        let beside = 15.5 + len("${wallDays}") * (wallDays < 1000 ? 0.475 : 0.545) * big
+        let round = [[-2, 0], [2, 0], [0, -2], [0, 2], [-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4], [0, 0]]
+        for o in round {
+          let tint = o[0] == 0 && o[1] == 0 ? wallInk : wallPaper
+          if duoMe != null {
+            text("${wallDays}", 9.5 + o[0], height - 31 + o[1], size: big, font: tag, align: start, color: tint)
+            text(wallSays[0], beside + o[0], height - 36 + o[1], size: 12.8, font: tag, align: start, color: tint)
+            text(wallSays[1], beside + o[0], height - 22.5 + o[1], size: 12.8, font: tag, align: start, color: tint)
+          } else {
+            text(duoSays, width / 2 + o[0], height - 30 + o[1], size: 16, font: tag, align: center, color: tint)
+          }
+        }
+        path([[1.5, 1.5], [width - 1.5, 1.5], [width - 1.5, height - 1.5], [1.5, height - 1.5]], closed: true, stroke: foreground, width: 2.6)
+      }
+      Popup {
+        visible: duoEdit
+        position: above
+        onDismiss: duoEdit = false
+        Column {
+          width: 240
+          padding: 14
+          gap: 8
+          Text { text: "duolingo username"; font: hand; fontSize: 15; color: muted }
+          Input { text: duoUser; placeholder: "username"; font: hand; fontSize: 17; onSubmit: { duoUser = trim(value); duoEdit = false } }
+        }
+      }
+    }
+  }
+
+  Wall {}
+}
