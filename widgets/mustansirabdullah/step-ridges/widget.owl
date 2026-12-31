@@ -1,24 +1,66 @@
 widget "step-ridges" {
   meta {
-    owl: 29
-    description: "A month of Samsung Health steps as mountain ridges, one line a day. Needs Samsung Health sharing with Health Connect, and a small helper app you build yourself"
+    owl: 33
+    description: "A month of your steps as mountain ridges, one line a day, today in front. Counted by the launcher from the phone's own step counter, and kept on the phone"
     version: "1.0"
     license: "MIT"
     category: "system"
   }
-  requires { pacman: ["perl"] }
   size: 6x3
   background: background
   padding: 0
   source now = clock every 1m
-  // Steps as Samsung Health counts them: it shares them with Health Connect, the small "steps" app reads them there every 15
-  // minutes and hands them to steps-listen in this Linux, which keeps this file. The command does nothing if it's already up.
-  source st = file("~/.cache/steps.json") json
-  source stUp = cmd("[ -f ~/.local/bin/steps-listen ] && perl ~/.local/bin/steps-listen || true") every 30m
-  let help = "https://github.com/MustansirAbdullah/omalauncher-manga/tree/main/apps"
+  source s = android.steps
+  // Each day's steps, by date: 96 numbers, one for every quarter of an hour.
+  state days = {} persist
+  // The count when it was last looked at: its day, its quarter of an hour, and the steps so far.
+  state mark = {d: "", q: 0, n: 0} persist
   state stAt = 0 persist
+  state looked = 0
   let tag = "https://raw.githubusercontent.com/google/fonts/main/ofl/protestrevolution/ProtestRevolution-Regular.ttf"
   let hand = "https://raw.githubusercontent.com/google/fonts/main/ofl/gochihand/GochiHand-Regular.ttf"
+  let today = fmtTime(now, "yyyy-MM-dd", null, "en")
+  let quarter = num(fmtTime(now, "H", null, "en"), 0) * 4 + floor(num(fmtTime(now, "m", null, "en"), 0) / 15)
+  let began = s.since == null || fmtTime(s.since, "yyyy-MM-dd", null, "en") != today ? 0 : num(fmtTime(s.since, "H", null, "en"), 0) * 4 + floor(num(fmtTime(s.since, "m", null, "en"), 0) / 15)
+  let counting = s.granted == true && s.since != null && now != null
+  // New steps go to the quarters since the last look: the phone holds the count back while another app is open. On a new day
+  // nobody has walked all night, so they start at six, or when the counting did.
+  on s.today first {
+    if counting && s.today > 0 {
+      let same = mark.d == today
+      let had = same && s.today >= mark.n ? mark.n : 0
+      let from = min(quarter, same ? mark.q : max(began, 24))
+      let each = (s.today - had) / (quarter - from + 1)
+      let row = get(days, today, range(96).map(i => 0))
+      if s.today > had { days = set(days, today, row.map((v, i) => i >= from && i <= quarter ? round(v + each, 1) : v)) }
+      mark = {d: today, q: quarter, n: s.today}
+      if len(keys(days)) > 30 { days = remove(days, first(sort(keys(days)))) }
+    }
+  }
+  // Sitting still with the widget in sight: the next steps can't be older than this. After a while out of sight the count may
+  // still be on its way, so then it waits a minute first.
+  on now {
+    if counting && now - looked < 150 && mark.d == today && s.today == mark.n && mark.q < quarter { mark = {d: today, q: quarter, n: mark.n} }
+    looked = now
+  }
+
+  let names = now == null ? [] : range(30).map(k => fmtTime(now - (29 - k) * 86400, "yyyy-MM-dd", null, "en"))
+  let rows = names.map(d => get(days, d, []))
+  let sums = rows.map(r => len(r) == 0 ? 0 : round(sum(r)))
+  let stNow = counting ? s.today : len(sums) > 0 ? sums[29] : 0
+  let walked = flatten([take(sums, 29), [stNow]]).filter(n => n > 0)
+  let stBest = walked.max() ?? 0
+  let stMean = len(walked) == 0 ? 0 : round(sum(walked) / len(walked))
+  // The busiest hour of the day, over all the days there are.
+  let hours = range(24).map(h => sum(rows.map(r => len(r) == 0 ? 0 : r[h * 4] + r[h * 4 + 1] + r[h * 4 + 2] + r[h * 4 + 3])))
+  let peak = indexOf(hours, hours.max())
+  let ready = counting || len(walked) > 0
+  let stBig = stAt == 0 ? fmtNum(stNow) : stAt == 1 ? fmtNum(stMean) : fmtTime(peak * 3600, "HH:mm", "UTC")
+  let stUnit = ["steps", "steps a day", "busiest hour"][stAt]
+  let stNote = stAt == 0 ? "best ${fmtNum(stBest)}" : stAt == 1 ? "over ${len(walked)} ${len(walked) == 1 ? "day" : "days"}" : "${fmtNum(len(walked) == 0 ? 0 : round(hours[peak] / len(walked)))} steps then"
+  // Its digits aren't all as wide: a 1 is narrow.
+  let stWide = 84 * (len(stBig) * 0.57 - (contains(stBig, ",") || contains(stBig, ".") || contains(stBig, ":") ? 0.3 : 0) - 0.12 * len(matchAll(stBig, "1")))
+  let archFaint = mix(background, foreground, 0.38)
   component Frame(e, art = false, open = false) {
     Canvas {
       fill: true
@@ -35,53 +77,42 @@ widget "step-ridges" {
       path(poly, closed: true, stroke: foreground, width: 2.6)
     }
   }
-  let archFaint = mix(background, foreground, 0.38)
-  let stToday = st.day == fmtTime(now, "yyyy-MM-dd")
-  let stRow = ([st.steps, st.metres, st.pace, st.still][stAt]) ?? []
-  let stLine = ([st.a, st.b, st.c, st.d][stAt]) ?? []
-  let stNow = stToday ? num(stRow[29], 0) : 0
-  let stBest = (stAt == 2 ? range(30).filter(i => num((st.steps ?? [])[i], 0) >= 1000).map(i => num(stRow[i], 0)) : stRow).max() ?? 0
-  let stTill = num((st.till ?? [])[0], 95)
-  let stBig = stAt == 0 ? fmtNum(stNow) : stAt == 1 ? fixed(stNow / 1000, 1) : stAt == 2 ? "${stNow}" : stNow % 60 == 0 ? "${stNow / 60}h" : "${floor(stNow / 60)}h ${stNow % 60}m"
-  let stUnit = ["steps", "km", "steps a minute", "sitting still"][stAt]
-  let stNote = len(stLine) == 0 ? "hold to connect" : stAt == 0 ? "best ${fmtNum(stBest)}" : stAt == 1 ? "farthest ${fixed(stBest / 1000, 1)} km" : stAt == 2 ? "fastest day ${stBest}" : "longest ${floor(stBest / 60)}h${stBest % 60 == 0 ? "" : " ${stBest % 60}m"}"
-  let stWide = 84 * (len(stBig) * 0.475 - (contains(stBig, ",") || contains(stBig, ".") || contains(stBig, " ") ? 0.24 : 0) + (stAt == 3 ? 0.35 : 0))
   component Steps() {
     Box {
       fill: true
-      onTap: { if len(stLine) == 0 { url(help) } else { stAt = (stAt + 1) % 4 } }
-      onLongPress: { if len(stLine) == 0 { url(help) } else { androidApp("local.steps") } }
+      onTap: { if ready { stAt = (stAt + 1) % 3 } else { steps("request") } }
       Frame { e: [0, 0, 0, 0, 0, 0, 0, 0] }
       Canvas {
         fill: true
-        // Drawn on a sheet 1004 wide, whatever the panel's width.
+        // Drawn on a sheet 1004 wide, whatever the tile's width.
         let u = width / 1004
         let tall = height / u
         scale(u, u, 0, 0) {
-          clip(9, 9, 986, tall - 18) {
-            if len(stLine) == 2880 {
-              for k in range(30) {
+          if ready {
+            clip(9, 9, 986, tall - 18) {
+              for r, k in rows {
                 let e = pow(k / 29, 1.7)
                 let y = 142 + e * (tall - 237)
                 let half = 232 + e * 252
-                let up = (28 + e * 125) / 99
-                let ends = k == 29 ? stTill : 95
-                let pts = range(ends + 1).map(i => [502 + (i / 47.5 - 1) * half, y - stLine[k * 96 + i] * up])
+                let up = 28 + e * 125
+                let ends = k == 29 ? quarter : 95
+                let c = k == 29 ? foreground : mix(background, foreground, 0.2 + 0.42 * k / 28)
+                // Each point leans on the two either side, for hills rather than spikes. 1500 steps in a quarter is a full peak.
+                let hill = len(r) == 0 ? [] : range(ends + 1).map(i => (num(r[max(0, i - 2)], 0) + 2 * num(r[max(0, i - 1)], 0) + 3 * r[i] + 2 * num(r[min(95, i + 1)], 0) + num(r[min(95, i + 2)], 0)) / 9)
+                let pts = len(r) == 0 ? [[502 - half, y], [502 + (ends / 47.5 - 1) * half, y]] : hill.map((v, i) => [502 + (i / 47.5 - 1) * half, y - min(1, pow(v / 1500, 0.75)) * up])
                 path(flatten([pts, [[502 + (ends / 47.5 - 1) * half, y + 24], [502 - half, y + 24]]], 1), closed: true, fill: background)
-                path(pts, stroke: k == 29 ? foreground : mix(background, foreground, 0.2 + 0.42 * k / 28), width: k == 29 ? 5 : 1.5 + 1.1 * k / 28)
-                if k == 29 && ends < 95 { circle(502 + (ends / 47.5 - 1) * half, y - stLine[k * 96 + ends] * up, 8, fill: foreground) }
+                path(pts, stroke: c, width: k == 29 ? 5 : 1.5 + 1.1 * k / 28)
+                if k == 29 && ends < 95 { circle(last(pts)[0], last(pts)[1], 8, fill: foreground) }
               }
             }
-          }
-          if len(stLine) == 0 {
-            text("steps", 34, 80, size: 84, font: tag, align: start, color: foreground)
-            text("samsung health sends them through health connect", 34, tall / 2 - 22, size: 40, font: hand, align: start, color: foreground)
-            text("and a small app hands them over. tap to set it up", 34, tall / 2 + 30, size: 40, font: hand, align: start, color: accent)
+            text(stBig, 34, 80, size: 84, font: tag, align: start, color: foreground)
+            text(stUnit, 34 + stWide + 20, 94, size: 36, font: tag, align: start, color: accent)
+            for i in range(3) { rect(34 + i * 17, tall - 41, 9, 9, fill: i == stAt ? foreground : archFaint) }
+            text(stNote, 970, tall - 36, size: 32.5, font: hand, align: end, color: accent)
           } else {
-          text(stBig, 34, 80, size: 84, font: tag, align: start, color: foreground)
-          text(stUnit, 34 + stWide + 20, 94, size: 36, font: tag, align: start, color: accent)
-          for i in range(4) { rect(34 + i * 17, tall - 41, 9, 9, fill: i == stAt ? foreground : archFaint) }
-          text(stNote, 970, tall - 36, size: 32.5, font: hand, align: end, color: accent)
+            text("steps", 34, 80, size: 84, font: tag, align: start, color: foreground)
+            text(s.available == false ? "this launcher can't count steps here" : s.granted == true ? "counting starts with your next steps" : "tap to count your steps", 34, tall / 2 - 4, size: 46, font: hand, align: start, color: foreground)
+            text("each day becomes a ridge", 34, tall / 2 + 50, size: 38, font: hand, align: start, color: accent)
           }
         }
       }

@@ -1,11 +1,9 @@
 # step-ridges
 
-Thirty days running back, today in front in white with a dot at now. Tap for steps, distance, pace and the longest time sitting still. Hold to read them again now.
+Thirty days running back, today in front in white with a dot at now. Tap for today's steps, your average, and the hour you walk most.
 
-## Set up
+Tap it once to let the launcher count your steps with the phone's own step counter. Nothing else to install. It starts empty: steps from before that aren't known, so the ridges fill in day by day.
 
-1. In Samsung Health, open Settings > Health Connect and let it share steps and distance.
-2. Build and install the small `steps` app and copy `steps-listen` to `~/.local/bin`: [how to](https://github.com/MustansirAbdullah/omalauncher-manga/tree/main/apps).
-3. Open the app once and allow it to read your steps.
+Android holds the count back while another app is open, so those steps are spread over the time since the widget last saw the count.
 
-Until then the widget only shows how to connect. The app reads Health Connect every 15 minutes and hands the numbers to the launcher's Linux on `127.0.0.1`. Nothing leaves the phone.
+The days are kept in the widget and never leave the phone.
